@@ -452,14 +452,60 @@ class Pager {
 			];
 		}
 
+		// JSON allows null and scalars anywhere; normalise the option keys
+		// the pager needs as arrays or scalars so a hand-crafted or legacy
+		// hash carrying eg. "conditions": null cannot break query building
+		foreach (['conditions', 'joins', 'sort_permissions', 'conditions_restrictions'] as $array_key) {
+			if (isset($options[$array_key]) === false || is_array($options[$array_key]) === false) {
+				$options[$array_key] = [];
+			}
+		}
+
+		if (isset($options['direction']) === false || is_string($options['direction']) === false) {
+			$options['direction'] = 'asc';
+		}
+
+		if (
+			isset($options['sort']) === true
+			&& $options['sort'] !== null
+			&& is_string($options['sort']) === false
+			&& is_callable($options['sort']) === false
+		) {
+			$options['sort'] = null;
+		}
+
+		if (
+			isset($options['per_page']) === false
+			|| is_numeric($options['per_page']) === false
+			|| (int) $options['per_page'] < 1
+		) {
+			$options['per_page'] = Config::$items_per_page;
+		} else {
+			$options['per_page'] = (int) $options['per_page'];
+		}
+
 		if (isset($options['conditions']) and is_array($options['conditions'])) {
 			$conditions = [];
 			foreach ($options['conditions'] as $condition_key => $condition) {
+				if (is_array($condition) === false) {
+					continue;
+				}
+
 				foreach ($condition as $setting_key => $setting) {
 					if ($condition_key === '%search%') {
 						$conditions[$condition_key][$setting_key] = $setting;
+					} elseif (
+						is_array($setting) === false
+						|| isset($setting['local_field'], $setting['comparison'], $setting['value']) === false
+					) {
+						continue;
 					} else {
-						$conditions[$condition_key][$setting_key] = new Condition($setting['local_field'], $setting['comparison'], $setting['value'], $setting['local_function'] ?? '');
+						try {
+							$conditions[$condition_key][$setting_key] = new Condition($setting['local_field'], $setting['comparison'], $setting['value'], $setting['local_function'] ?? '');
+						} catch (\Exception $e) {
+							// A single unusable condition must not break the entire pager
+							continue;
+						}
 					}
 				}
 			}
