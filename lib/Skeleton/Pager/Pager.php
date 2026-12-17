@@ -417,7 +417,23 @@ class Pager {
 		$data = @gzdecode(base64_decode(rawurldecode($hash)));
 		if ($data !== false) {
 			$options = json_decode($data, true);
-			//support for old hashes
+			if (is_array($options) === false) {
+				$options = [];
+			}
+
+			// Older hashes may not contain all option keys; merge over the
+			// defaults
+			$options = array_merge([
+				'conditions' => [],
+				'sort' => null,
+				'direction' => 'asc',
+				'page' => 1,
+				'joins' => [],
+				'sort_permissions' => [],
+				'conditions_restrictions' => [],
+			], $options);
+
+			// Support for old hashes
 			if (isset($options['per_page']) === false) {
 				$options['per_page'] = Config::$items_per_page;
 			}
@@ -430,6 +446,7 @@ class Pager {
 				'jump_to' => Config::$jump_to,
 				'joins' => [],
 				'sort_permissions' => [],
+				'conditions_restrictions' => [],
 				'classname' => null,
 				'per_page' => Config::$items_per_page,
 			];
@@ -453,7 +470,42 @@ class Pager {
 		if (isset($options['joins']) and is_array($options['joins'])) {
 			$joins = [];
 			foreach ($options['joins'] as $join) {
-				$joins[] = new Join($join['remote_table'], $join['remote_id'], $join['local_field'], $join['conditions']);
+				/**
+				 * Hashes created by older versions (or hand-crafted links) can
+				 * carry entries that are not join definitions at all, eg. a
+				 * serialized condition. Such an entry cannot be rebuilt into a
+				 * Sql\Join, so it is skipped rather than breaking the pager.
+				 */
+				if (
+					is_array($join) === false
+					|| isset($join['remote_table'], $join['remote_id'], $join['local_field']) === false
+					|| is_string($join['remote_table']) === false
+					|| is_string($join['remote_id']) === false
+					|| is_string($join['local_field']) === false
+				) {
+					continue;
+				}
+
+				try {
+					$join_conditions = [];
+					foreach ($join['conditions'] ?? [] as $join_condition) {
+						if (is_array($join_condition) === false || isset($join_condition['local_field'], $join_condition['value']) === false) {
+							continue;
+						}
+
+						$join_conditions[] = new Condition(
+							$join_condition['local_field'],
+							$join_condition['comparison'] ?? '=',
+							$join_condition['value'],
+							$join_condition['local_function'] ?? ''
+						);
+					}
+
+					$joins[] = new Join($join['remote_table'], $join['remote_id'], $join['local_field'], $join_conditions);
+				} catch (\Exception $e) {
+					// A single unusable join must not break the entire pager
+					continue;
+				}
 			}
 
 			$options['joins'] = $joins;
@@ -515,11 +567,21 @@ class Pager {
 
 		$joins = [];
 		foreach ($this->options['joins'] as $join) {
+			$join_conditions = [];
+			foreach ($join->get_conditions() as $condition) {
+				$join_conditions[] = [
+					'local_field' => $condition->get_local_field(),
+					'local_function' => $condition->get_local_function(),
+					'comparison' => $condition->get_comparison(),
+					'value' => $condition->get_value(),
+				];
+			}
+
 			$joins[] = [
 				'remote_table' => $join->get_remote_table(),
 				'remote_id' => $join->get_remote_id(),
 				'local_field' => $join->get_local_field(),
-				'conditions' => $join->get_conditions(),
+				'conditions' => $join_conditions,
 			];
 		}
 

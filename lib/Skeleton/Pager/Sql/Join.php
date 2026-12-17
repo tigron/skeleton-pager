@@ -51,11 +51,16 @@ class Join {
 	 * @param string $remote_table
 	 * @param string $remote_id
 	 * @param string $local_field
+	 * @param array $conditions
 	 */
-	public function __construct($remote_table, $remote_id, $local_field) {
+	public function __construct($remote_table, $remote_id, $local_field, $conditions = []) {
 		$this->remote_table = $remote_table;
 		$this->remote_id = $remote_id;
 		$this->local_field = $local_field;
+
+		foreach ($conditions as $condition) {
+			$this->add_condition($condition);
+		}
 	}
 
 	/**
