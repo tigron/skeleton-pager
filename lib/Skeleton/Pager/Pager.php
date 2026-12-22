@@ -414,7 +414,19 @@ class Pager {
 	 * @return array $options
 	 */
 	protected static function get_options_from_hash($hash) {
-		$data = @gzdecode(base64_decode(rawurldecode($hash)));
+		$data = base64_decode(rawurldecode($hash));
+
+		// Encrypted hashes start with a version, legacy hashes start with gzip
+		if ($data !== false && substr($data, 0, 1) === "\x02") {
+			$data = self::decrypt_hash($data);
+		} elseif ($data !== false && Config::$hash_key !== null && Config::$hash_key !== '' && Config::$hash_legacy_fallback === false) {
+			// broken hash (or legacy hash with fallback set to false)
+			$data = false;
+		}
+
+		if ($data !== false) {
+			$data = @gzdecode($data);
+		}
 		if ($data !== false) {
 			$options = json_decode($data, true);
 			if (is_array($options) === false) {
@@ -641,10 +653,72 @@ class Pager {
 			'per_page' => $per_page,
 		];
 
-		$data = json_encode($options);
-		$hash = rawurlencode(base64_encode(gzencode($data)));
+		$data = gzencode(json_encode($options));
+
+		if (Config::$hash_key !== null && Config::$hash_key !== '') {
+			$data = self::encrypt_hash($data);
+		}
+
+		$hash = rawurlencode(base64_encode($data));
 
 		return $hash;
+	}
+
+	/**
+	 * Encrypt hash
+	 *
+	 * @access private
+	 * @param string $data
+	 * @return string $encrypted
+	 */
+	private static function encrypt_hash($data) {
+		// The creation time travels inside the ciphertext so the auth
+		// tag protects it from tampering
+		$data = pack('N', time()) . $data;
+
+		$key = hash('sha256', Config::$hash_key, true);
+		$iv = random_bytes(12);
+		$tag = '';
+		$ciphertext = openssl_encrypt($data, 'aes-256-gcm', $key, OPENSSL_RAW_DATA, $iv, $tag);
+
+		// prepend a version
+		return "\x02" . $iv . $tag . $ciphertext;
+	}
+
+	/**
+	 * Decrypt hash
+	 *
+	 * @access private
+	 * @param string $data
+	 * @return string|false $decrypted
+	 */
+	private static function decrypt_hash($data) {
+		if (Config::$hash_key === null || Config::$hash_key === '') {
+			return false;
+		}
+
+		if (strlen($data) < 29) {
+			return false;
+		}
+
+		$key = hash('sha256', Config::$hash_key, true);
+		$iv = substr($data, 1, 12);
+		$tag = substr($data, 13, 16);
+		$ciphertext = substr($data, 29);
+
+		$decrypted = openssl_decrypt($ciphertext, 'aes-256-gcm', $key, OPENSSL_RAW_DATA, $iv, $tag);
+		if ($decrypted === false || strlen($decrypted) < 4) {
+			return false;
+		}
+
+		// first 4 bytes are the creation time
+		$created = unpack('N', substr($decrypted, 0, 4))[1];
+
+		if (Config::$hash_ttl && (time() - $created) > Config::$hash_ttl) {
+			return false;
+		}
+
+		return substr($decrypted, 4);
 	}
 
 	/**

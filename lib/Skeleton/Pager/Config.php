@@ -48,6 +48,39 @@ class Config {
 	public static $jump_to = true;
 
 	/**
+	 * Hash encryption key
+	 *
+	 * Set to null to disable encryption. Note that changing the key will
+	 * invalidate all previous links.
+	 *
+	 * @access public
+	 * @var string $hash_key
+	 */
+	public static $hash_key = null;
+
+	/**
+	 * Legacy hash fallback
+	 *
+	 * Allow fallback to unencrypted hash decoding. Note that this would still
+	 * allow manipulated hashes to be submitted.
+	 *
+	 * @access public
+	 * @var bool $hash_legacy_fallback
+	 */
+	public static $hash_legacy_fallback = false;
+
+	/**
+	 * Hash time to live
+	 *
+	 * Make hashes expire after a given amount of seconds. This requires the
+	 * encryption to be enabled. Set to null or 0 to disable.
+	 *
+	 * @access public
+	 * @var int $hash_ttl
+	 */
+	public static $hash_ttl = null;
+
+	/**
 	 * Links template
 	 *
 	 * Set the template to render the page links
