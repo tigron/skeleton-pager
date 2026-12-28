@@ -55,6 +55,32 @@ Installation via composer:
 	\Skeleton\Pager\Config::$sticky_pager = false;
 
 	/**
+	 * Hash encryption key
+	 *
+	 * Encrypts the options hash in the 'q' parameter (AES-256-GCM) so it
+	 * cannot be read from the URL. Set to null to disable encryption.
+	 * Note that changing the key will invalidate all previous links.
+	 */
+	\Skeleton\Pager\Config::$hash_key = null;
+
+	/**
+	 * Legacy hash fallback
+	 *
+	 * Allow fallback to unencrypted hash decoding. Note that this would
+	 * still allow manipulated hashes to be submitted.
+	 */
+	\Skeleton\Pager\Config::$hash_legacy_fallback = false;
+
+	/**
+	 * Hash time to live
+	 *
+	 * Make hashes expire after a given amount of seconds
+	 * This requires the encryption to be enabled.
+	 * Set to 0 or null to disable the expiry check.
+	 */
+	\Skeleton\Pager\Config::$hash_ttl = null;
+
+	/**
 	 * Links template
 	 *
 	 * Set the template to render the page links
